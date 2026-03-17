@@ -6,6 +6,22 @@ let contractInstance = null;
 let provider = null;
 let signer = null;
 
+const MAX_RETRIES = 3;
+const RETRY_DELAY = 1000;
+
+async function retryWithBackoff(fn, retries = MAX_RETRIES) {
+  for (let i = 0; i < retries; i++) {
+    try {
+      return await fn();
+    } catch (error) {
+      if (i === retries - 1) throw error;
+      const delay = RETRY_DELAY * Math.pow(2, i);
+      console.warn(`⚠️  Request failed (attempt ${i + 1}/${retries}). Retrying in ${delay}ms...`);
+      await new Promise(resolve => setTimeout(resolve, delay));
+    }
+  }
+}
+
 async function getContract() {
   if (contractInstance) {
     return contractInstance;
@@ -60,11 +76,17 @@ async function getContract() {
     ];
   }
 
-  // Use local Hardhat node by default, or Sepolia if configured
-  const rpcUrl = process.env.ALCHEMY_SEPOLIA_URL || process.env.INFURA_SEPOLIA_URL || "http://localhost:8545";
-  const isLocal = !process.env.ALCHEMY_SEPOLIA_URL && !process.env.INFURA_SEPOLIA_URL;
+  const alchemyUrl = process.env.ALCHEMY_SEPOLIA_URL || process.env.ALCHEMY_API_KEY ? `https://eth-sepolia.g.alchemy.com/v2/${process.env.ALCHEMY_API_KEY}` : null;
+  const infuraUrl = process.env.INFURA_SEPOLIA_URL || process.env.INFURA_PROJECT_ID ? `https://sepolia.infura.io/v3/${process.env.INFURA_PROJECT_ID}` : null;
+  const rpcUrl = alchemyUrl || infuraUrl || "http://localhost:8545";
+  const isLocal = !alchemyUrl && !infuraUrl;
 
-  provider = new ethers.JsonRpcProvider(rpcUrl);
+  const providerConfig = {
+    timeout: 60000,
+    pollingInterval: 4000,
+  };
+  
+  provider = new ethers.JsonRpcProvider(rpcUrl, undefined, providerConfig);
   
   // For local Hardhat node, use default account (no private key needed)
   // For Sepolia, private key is required
@@ -102,15 +124,28 @@ async function issueTranscriptOnChain(prn, ipfsCid, docName) {
     if (!contract) {
       throw new Error("Contract not initialized. Check environment variables.");
     }
-    const tx = await contract.issueTranscript(prn, ipfsCid, docName);
-    const receipt = await tx.wait();
     
-    return {
-      txHash: receipt.hash,
-      blockNumber: receipt.blockNumber,
-    };
+    return await retryWithBackoff(async () => {
+      const tx = await contract.issueTranscript(prn, ipfsCid, docName);
+      console.log(`📝 Transaction submitted: ${tx.hash}`);
+      const receipt = await tx.wait(1);
+      
+      if (!receipt) {
+        throw new Error("Transaction receipt not available");
+      }
+      
+      return {
+        txHash: receipt.hash,
+        blockNumber: receipt.blockNumber,
+      };
+    }, MAX_RETRIES);
   } catch (error) {
-    console.error("Error issuing transcript on-chain:", error);
+    console.error("❌ Error issuing transcript on-chain:", error.message || error);
+    
+    if (error.code === -32002) {
+      console.error("⚠️  RPC endpoint rate limited or busy. Please try again in a moment or use a different RPC endpoint.");
+    }
+    
     throw error;
   }
 }

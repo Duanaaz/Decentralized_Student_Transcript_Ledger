@@ -190,63 +190,79 @@ export default function CreateTranscript() {
       const transcript = uploadResponse.data.transcript
       const ipfsCid = transcript.ipfsCid
 
-      // If wallet is connected and contract address available, issue on-chain via MetaMask
-      let txHash = ''
-      let blockNumber = 0
+      setMessage({ type: 'success', text: `✅ Transcript uploaded to IPFS successfully!` })
       
       if (wallet && wallet.isConnected) {
         try {
           const contractAddress = await getContractAddress()
           if (contractAddress) {
-            setMessage({ type: 'info', text: '⏳ Please confirm the transaction in MetaMask popup...' })
-            
-            // Call MetaMask transaction - user must approve in popup
-            const txResult = await issueTranscriptOnChain(
-              contractAddress,
-              student.studentPRN,
-              ipfsCid,
-              formData.docName
-            )
-            
-            txHash = txResult.txHash
-            blockNumber = txResult.blockNumber
-            
-            // Update transcript with transaction hash
-            await axios.put(`${API_URL}/api/transcripts/${transcript._id}`, {
-              txHash,
-              blockNumber
-            })
-            
-            setMessage({ type: 'success', text: `✅ Transcript uploaded and verified on blockchain! Hash: ${txHash.substring(0, 10)}...` })
+            setTimeout(async () => {
+              try {
+                setMessage({ type: 'info', text: '⏳ Sending blockchain confirmation... Please confirm in MetaMask popup.' })
+                
+                const txResult = await issueTranscriptOnChain(
+                  contractAddress,
+                  student.studentPRN,
+                  ipfsCid,
+                  formData.docName
+                )
+                
+                console.log('✅ Transaction successful:', txResult)
+                
+                await axios.put(`${API_URL}/api/transcripts/${transcript._id}`, {
+                  txHash: txResult.txHash,
+                  blockNumber: txResult.blockNumber
+                })
+                
+                setMessage({ 
+                  type: 'success', 
+                  text: `✅ Blockchain verified! Transaction: ${txResult.txHash.substring(0, 10)}... View on Etherscan: https://sepolia.etherscan.io/tx/${txResult.txHash}` 
+                })
+                
+                const transcriptsRes = await axios.get(`${API_URL}/api/transcripts/${student.studentPRN}`)
+                setTranscripts(transcriptsRes.data)
+              } catch (blockchainError: any) {
+                console.error('❌ Blockchain error details:', {
+                  message: blockchainError.message,
+                  code: blockchainError.code,
+                  error: blockchainError
+                })
+                
+                let errorMsg = blockchainError.message || 'Unknown blockchain error'
+                if (blockchainError.message?.includes('Sepolia')) {
+                  errorMsg = 'MetaMask is not on Sepolia network. Please switch to Ethereum Sepolia in MetaMask.'
+                } else if (blockchainError.message?.includes('not connected')) {
+                  errorMsg = 'MetaMask wallet is not connected. Please connect your wallet.'
+                } else if (blockchainError.message?.includes('user rejected')) {
+                  errorMsg = 'Transaction was rejected in MetaMask. Please approve to continue.'
+                } else if (blockchainError.message?.includes('insufficient')) {
+                  errorMsg = 'Insufficient gas or funds. Check your Sepolia ETH balance.'
+                }
+                
+                setMessage({ 
+                  type: 'warning', 
+                  text: `⚠️ Blockchain verification failed: ${errorMsg}. Transcript is saved - you can retry later.` 
+                })
+                
+                const transcriptsRes = await axios.get(`${API_URL}/api/transcripts/${student.studentPRN}`)
+                setTranscripts(transcriptsRes.data)
+              }
+            }, 1000)
           } else {
-            setMessage({ type: 'success', text: '✅ Transcript uploaded! (Contract address not configured - no blockchain verification)' })
+            setMessage({ type: 'warning', text: '⚠️ Contract address not configured. Transcript saved (blockchain verification skipped).' })
+            const transcriptsRes = await axios.get(`${API_URL}/api/transcripts/${student.studentPRN}`)
+            setTranscripts(transcriptsRes.data)
           }
         } catch (error: any) {
-          console.error('MetaMask transaction error:', error)
-          
-          // Provide helpful error messages
-          let errorMsg = error.message || 'Unknown error'
-          if (error.code === 4001 || error.message?.includes('user rejected') || error.message?.includes('not been authorized')) {
-            errorMsg = 'Transaction was rejected. Please approve the transaction in MetaMask to generate a hash.'
-          } else if (error.message?.includes('already pending') || error.code === -32002) {
-            errorMsg = 'A MetaMask request is already pending. Please check MetaMask and approve/reject it, then try uploading again.'
-          } else if (error.message?.includes('network')) {
-            errorMsg = 'Please switch MetaMask to Hardhat Local network (Chain ID: 1337)'
-          } else if (error.message?.includes('not connected')) {
-            errorMsg = 'Please connect MetaMask wallet first'
-          } else if (error.message?.includes('transaction is already pending')) {
-            errorMsg = 'Please wait for the current transaction to complete before uploading another transcript.'
-          }
-          
-          setMessage({ type: 'warning', text: `⚠️ Transcript uploaded to IPFS, but blockchain transaction failed: ${errorMsg}` })
+          console.error('Error initiating blockchain transaction:', error)
+          const transcriptsRes = await axios.get(`${API_URL}/api/transcripts/${student.studentPRN}`)
+          setTranscripts(transcriptsRes.data)
         }
       } else {
-        setMessage({ type: 'success', text: '✅ Transcript uploaded! (Connect MetaMask and upload again to verify on blockchain)' })
+        setMessage({ type: 'info', text: '📝 Transcript saved. Connect MetaMask to verify on blockchain.' })
+        const transcriptsRes = await axios.get(`${API_URL}/api/transcripts/${student.studentPRN}`)
+        setTranscripts(transcriptsRes.data)
       }
-
-      // Refresh transcripts
-      const transcriptsRes = await axios.get(`${API_URL}/api/transcripts/${student.studentPRN}`)
-      setTranscripts(transcriptsRes.data)
 
       // Reset form
       setFormData({

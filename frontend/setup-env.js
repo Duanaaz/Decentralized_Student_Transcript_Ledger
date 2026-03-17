@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 
 const envContent = `NEXT_PUBLIC_API_URL=http://localhost:5001
+NEXT_PUBLIC_CONTRACT_ADDRESS=
 `;
 
 const envPath = path.join(__dirname, '.env');

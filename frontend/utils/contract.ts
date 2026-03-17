@@ -35,63 +35,57 @@ export async function issueTranscriptOnChain(
     throw new Error('MetaMask is not connected. Please connect your wallet first.')
   }
 
-  // Check if connected to the right network (for local Hardhat)
   const chainId = await window.ethereum.request({ method: 'eth_chainId' })
-  const expectedChainId = '0x539' // 1337 in hex for local Hardhat
   const sepoliaChainId = '0xaa36a7' // 11155111 in hex for Sepolia
   
-  if (chainId !== expectedChainId && chainId !== sepoliaChainId) {
-    // Try to switch to local network
+  if (chainId !== sepoliaChainId) {
     try {
+      console.log('Switching to Sepolia network...')
       await window.ethereum.request({
         method: 'wallet_switchEthereumChain',
-        params: [{ chainId: expectedChainId }],
+        params: [{ chainId: sepoliaChainId }],
       })
+      console.log('✅ Switched to Sepolia')
     } catch (switchError: any) {
-      // If network doesn't exist, add it
-      if (switchError.code === 4902) {
-        await window.ethereum.request({
-          method: 'wallet_addEthereumChain',
-          params: [{
-            chainId: expectedChainId,
-            chainName: 'Hardhat Local',
-            nativeCurrency: {
-              name: 'Ether',
-              symbol: 'ETH',
-              decimals: 18,
-            },
-            rpcUrls: ['http://localhost:8545'],
-          }],
-        })
-      } else {
-        throw new Error(`Please switch to Hardhat Local network (Chain ID: 1337) or Sepolia. Current: ${parseInt(chainId, 16)}`)
-      }
+      console.error('Network switch failed:', switchError)
+      throw new Error(`Please switch MetaMask to Ethereum Sepolia testnet. Current Chain ID: ${parseInt(chainId, 16)}. Manual switch required.`)
     }
   }
 
   // Create transaction promise
   pendingTransaction = (async () => {
     try {
+      console.log('🔗 Creating contract connection...')
       const provider = new ethers.BrowserProvider(window.ethereum)
       const signer = await provider.getSigner()
-      const contract = new ethers.Contract(contractAddress, CONTRACT_ABI, signer)
-
-      // Call the contract function - this will trigger MetaMask popup
-      const tx = await contract.issueTranscript(prn, ipfsCid, docName)
+      console.log('👤 Signer:', await signer.getAddress())
       
-      // Wait for transaction to be mined
-      const receipt = await tx.wait()
+      const contract = new ethers.Contract(contractAddress, CONTRACT_ABI, signer)
+      console.log('📝 Contract loaded at:', contractAddress)
 
-      pendingTransaction = null // Reset after completion
+      console.log('📤 Submitting transaction to Sepolia...')
+      const tx = await contract.issueTranscript(prn, ipfsCid, docName)
+      console.log('✅ Transaction submitted:', tx.hash)
+      
+      console.log('⏳ Waiting for transaction to be mined...')
+      const receipt = await tx.wait(1)
+      
+      if (!receipt) {
+        throw new Error('Transaction was not mined')
+      }
+
+      console.log('✅ Transaction confirmed on block:', receipt.blockNumber)
+      pendingTransaction = null
       return {
         txHash: receipt.hash,
         blockNumber: receipt.blockNumber
       }
     } catch (error: any) {
-      pendingTransaction = null // Reset on error
-      // Handle "already pending" error
+      pendingTransaction = null
+      console.error('❌ Transaction error:', error)
+      
       if (error.message?.includes('already pending') || error.code === -32002) {
-        throw new Error('A MetaMask request is already pending. Please approve or reject it first, then try again.')
+        throw new Error('A MetaMask request is already pending. Please approve or reject it first.')
       }
       throw error
     }

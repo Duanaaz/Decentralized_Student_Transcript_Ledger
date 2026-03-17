@@ -2,12 +2,10 @@ const express = require("express");
 const router = express.Router();
 const multer = require("multer");
 
-// Use file storage if MongoDB not configured, otherwise use MongoDB
 const USE_FILE_STORAGE = process.env.USE_FILE_STORAGE === 'true' || !process.env.MONGO_URI || process.env.MONGO_URI.includes('<db_password>');
 const Transcript = USE_FILE_STORAGE ? require("../models/TranscriptFile") : require("../models/Transcript");
 const Student = USE_FILE_STORAGE ? require("../models/StudentFile") : require("../models/Student");
 const { uploadToIPFS } = require("../utils/ipfs");
-const { issueTranscriptOnChain } = require("../utils/contract");
 
 // Configure multer for file uploads
 const upload = multer({
@@ -30,42 +28,17 @@ router.post("/", upload.single("file"), async (req, res) => {
       return res.status(400).json({ error: "Missing required fields: studentPRN and docName" });
     }
 
-    // Get student info
     const student = await Student.findOne({ studentPRN });
     if (!student) {
       return res.status(404).json({ error: "Student not found" });
     }
     
-    // Convert to object if needed (for file storage)
     const studentObj = student.toObject ? student.toObject() : student;
 
-    // Upload to IPFS via Pinata
-    console.log(`📤 Uploading transcript "${docName}" to Pinata IPFS...`);
+    console.log(`📤 Uploading transcript "${docName}" to IPFS...`);
     const ipfsResult = await uploadToIPFS(req.file.buffer, req.file.originalname);
-    console.log(`✅ Transcript uploaded to Pinata! CID: ${ipfsResult.cid}`);
+    console.log(`✅ Transcript uploaded to IPFS! CID: ${ipfsResult.cid}`);
 
-    // Get transaction hash from request (if frontend sent it from MetaMask)
-    // Otherwise, try backend signing (fallback)
-    let txHash = req.body.txHash || "";
-    let blockNumber = parseInt(req.body.blockNumber) || 0;
-    
-    // If frontend didn't send hash, try backend signing (for backward compatibility)
-    if (!txHash && process.env.CONTRACT_ADDRESS) {
-      try {
-        const txResult = await issueTranscriptOnChain(
-          studentPRN,
-          ipfsResult.cid,
-          docName
-        );
-        txHash = txResult.txHash;
-        blockNumber = txResult.blockNumber;
-        console.log(`✅ Backend signed transaction: ${txHash}`);
-      } catch (error) {
-        console.warn("Backend transaction signing failed (frontend should use MetaMask):", error.message);
-      }
-    }
-
-    // Save to database (MongoDB or file storage)
     const transcript = new Transcript({
       studentPRN,
       studentName: studentObj.studentName || student.studentName,
@@ -78,8 +51,8 @@ router.post("/", upload.single("file"), async (req, res) => {
         degree: degree || "",
         semester: semester || "",
       },
-      txHash,
-      blockNumber,
+      txHash: "",
+      blockNumber: 0,
     });
 
     const saved = await transcript.save();
@@ -129,7 +102,7 @@ router.put("/:id", async (req, res) => {
   }
 });
 
-// Get all transcripts
+// Get all transcripts (must come before /:prn to avoid route conflict)
 router.get("/", async (req, res) => {
   try {
     const transcripts = await Transcript.find();

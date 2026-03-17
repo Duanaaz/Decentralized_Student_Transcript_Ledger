@@ -59,6 +59,18 @@ router.post("/", async (req, res) => {
   }
 });
 
+// Get all students
+router.get("/", async (req, res) => {
+  try {
+    const students = await Student.find();
+    // File storage already returns sorted, MongoDB needs .sort()
+    const sorted = USE_FILE_STORAGE ? students : students.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    res.json(sorted);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // Get student by PRN
 router.get("/:prn", async (req, res) => {
   try {
@@ -67,18 +79,6 @@ router.get("/:prn", async (req, res) => {
       return res.status(404).json({ error: "Student not found" });
     }
     res.json(student);
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-// Get all students
-router.get("/", async (req, res) => {
-  try {
-    const students = await Student.find();
-    // File storage already returns sorted, MongoDB needs .sort()
-    const sorted = USE_FILE_STORAGE ? students : students.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-    res.json(sorted);
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

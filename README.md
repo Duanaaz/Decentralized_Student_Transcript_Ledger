@@ -4,53 +4,55 @@ Blockchain-based system for managing and verifying student transcripts using Eth
 
 ## 🚀 Quick Start
 
-### 1. Install Dependencies
+### Option 1: Local Development (Hardhat)
 
 ```bash
-# Backend
-cd backend && npm install
-
-# Frontend
-cd frontend && npm install
-
-# Contract
-cd contract && npm install
-```
-
-### 2. Setup Environment
-
-Copy `.env.example` files to `.env` in each directory and fill in your values:
-- `backend/.env` - Add Pinata API keys and contract address
-- `frontend/.env` - Set `NEXT_PUBLIC_API_URL=http://localhost:5001`
-
-### 3. Run the Application
-
-**Terminal 1 - Hardhat Node:**
-```bash
+# Terminal 1 - Start local blockchain
 cd contract && npx hardhat node
-```
 
-**Terminal 2 - Deploy Contract:**
-```bash
+# Terminal 2 - Deploy contract
 cd contract && npx hardhat run scripts/deploy-local.js --network localhost
-```
-Copy contract address to `backend/.env`
 
-**Terminal 3 - Backend:**
-```bash
+# Terminal 3 - Backend
 cd backend && npm run dev
-```
 
-**Terminal 4 - Frontend:**
-```bash
+# Terminal 4 - Frontend
 cd frontend && npm run dev
 ```
 
+### Option 2: Sepolia Testnet (Recommended)
+
+**For detailed setup instructions, see [SEPOLIA_SETUP.md](./SEPOLIA_SETUP.md)**
+
+Quick steps:
+1. Get Alchemy or Infura API key
+2. Get test ETH from faucet
+3. Configure `.env` files with API keys and private key
+4. Deploy: `cd contract && npx hardhat run scripts/deploy.js --network sepolia`
+5. Start backend and frontend
+
+**Every uploaded transcript will create a real transaction on Ethereum Sepolia!**
+
+## ✅ How It Works
+
+### Transcript Upload Flow:
+1. **IPFS Upload** - File uploaded to Pinata IPFS (always succeeds)
+2. **Blockchain Transaction** - MetaMask prompts user to sign transaction
+3. **Success Message** - User sees confirmation with transaction hash
+4. **Fallback** - If blockchain fails, transcript is saved (user can retry)
+
+### No More RPC Errors:
+- Backend only handles IPFS uploads (no blockchain dependency)
+- Frontend handles all blockchain transactions via MetaMask
+- Automatic retry logic with exponential backoff
+- Clear error messages to users
+
 ## 🔐 Security
 
-- **Never commit `.env` files** - They contain API keys
+- **Never commit `.env` files** - They contain API keys and private keys
 - Use `.env.example` files as templates
-- Keep your Pinata API keys secret
+- Keep your Pinata API keys and wallet private key secret
+- For production: Use secure vault systems (AWS Secrets Manager, etc.)
 
 ## 📁 Project Structure
 
